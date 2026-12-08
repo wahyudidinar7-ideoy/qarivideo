@@ -1,6 +1,12 @@
-import React from "react";
-import { Shuffle, Plus, Trash2, Move } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Shuffle, Plus, Trash2, Move, BookOpen, Loader2 } from "lucide-react";
 import { AYAT_POPULER } from "@/src/lib/ayat";
+import {
+  fetchSurahVerses,
+  formatAyatSelection,
+  QURAN_SURAHS,
+  QuranVerse,
+} from "@/src/lib/quranData";
 import {
   ArabicFontKey,
   FreeTextItem,
@@ -39,6 +45,98 @@ const FONT_OPTIONS: { value: ArabicFontKey; label: string }[] = [
 ];
 
 export function TextPanel({ text, onChange }: TextPanelProps) {
+  const [selectedSurah, setSelectedSurah] = useState<number>(1);
+  const [fromAyat, setFromAyat] = useState<number>(1);
+  const [toAyat, setToAyat] = useState<number>(1);
+  const [surahVerses, setSurahVerses] = useState<QuranVerse[]>([]);
+  const [loadingSurah, setLoadingSurah] = useState<boolean>(false);
+  const [quranError, setQuranError] = useState<string | null>(null);
+
+  const currentSurahMeta =
+    QURAN_SURAHS.find((s) => s.number === selectedSurah) || QURAN_SURAHS[0];
+
+  useEffect(() => {
+    let active = true;
+    setLoadingSurah(true);
+    setQuranError(null);
+    fetchSurahVerses(selectedSurah)
+      .then((verses) => {
+        if (!active) return;
+        setSurahVerses(verses);
+        setFromAyat((prev) => Math.min(prev, verses.length));
+        setToAyat((prev) => Math.min(prev, verses.length));
+      })
+      .catch((err) => {
+        if (!active) return;
+        setQuranError(
+          err instanceof Error
+            ? err.message
+            : "Gagal memuat ayat Al-Qur'an."
+        );
+      })
+      .finally(() => {
+        if (active) setLoadingSurah(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedSurah]);
+
+  const handleApplyQuranAyat = (fromVal = fromAyat, toVal = toAyat) => {
+    if (surahVerses.length === 0) return;
+    const formatted = formatAyatSelection(
+      currentSurahMeta,
+      surahVerses,
+      fromVal,
+      toVal
+    );
+    if (formatted.arabic) {
+      onChange({
+        arabic: formatted.arabic,
+        latin: formatted.latin,
+        translation: formatted.translation,
+        reference: formatted.reference,
+      });
+    }
+  };
+
+  const handleRandomQuranAyat = async () => {
+    const randomSurah =
+      QURAN_SURAHS[Math.floor(Math.random() * QURAN_SURAHS.length)];
+    const randomAyatNum =
+      Math.floor(Math.random() * randomSurah.ayatCount) + 1;
+
+    setSelectedSurah(randomSurah.number);
+    setFromAyat(randomAyatNum);
+    setToAyat(randomAyatNum);
+    setLoadingSurah(true);
+    setQuranError(null);
+    try {
+      const verses = await fetchSurahVerses(randomSurah.number);
+      setSurahVerses(verses);
+      const formatted = formatAyatSelection(
+        randomSurah,
+        verses,
+        randomAyatNum,
+        randomAyatNum
+      );
+      if (formatted.arabic) {
+        onChange({
+          arabic: formatted.arabic,
+          latin: formatted.latin,
+          translation: formatted.translation,
+          reference: formatted.reference,
+        });
+      }
+    } catch (err) {
+      setQuranError(
+        err instanceof Error ? err.message : "Gagal memuat ayat Al-Qur'an."
+      );
+    } finally {
+      setLoadingSurah(false);
+    }
+  };
+
   const handleRandomAyat = () => {
     const candidates = AYAT_POPULER.filter((a) => a.arabic !== text.arabic);
     const pool = candidates.length > 0 ? candidates : AYAT_POPULER;
@@ -88,12 +186,111 @@ export function TextPanel({ text, onChange }: TextPanelProps) {
     });
   };
 
+  const ayatNumberOptions = Array.from(
+    { length: currentSurahMeta.ayatCount },
+    (_, i) => ({
+      value: String(i + 1),
+      label: `Ayat ${i + 1}`,
+    })
+  );
+
   return (
     <div className="space-y-5">
+      {/* Full Al-Quran 114 Surah Selector */}
+      <div className="space-y-2.5 p-3 rounded-xl bg-[#071510]/70 border border-[#D4AF37]/20">
+        <div className="flex items-center justify-between gap-2">
+          <Label className="flex items-center gap-1.5 text-[#F6E7B4]">
+            <BookOpen className="w-3.5 h-3.5 text-[#D4AF37]" />
+            Al-Qur&apos;an Lengkap (114 Surah)
+          </Label>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleRandomQuranAyat}
+            disabled={loadingSurah}
+            className="h-7 px-2 text-[11px] text-[#D4AF37] hover:text-[#F6E7B4]"
+          >
+            <Shuffle className="w-3 h-3" />
+            Acak Al-Qur&apos;an
+          </Button>
+        </div>
+
+        <Select
+          ariaLabel="Pilih Surah Al-Quran"
+          value={String(selectedSurah)}
+          onValueChange={(val) => {
+            const num = Number(val);
+            setSelectedSurah(num);
+            setFromAyat(1);
+            setToAyat(1);
+          }}
+          options={QURAN_SURAHS.map((s) => ({
+            value: String(s.number),
+            label: `${s.number}. ${s.nameLatin} (${s.ayatCount} Ayat)`,
+          }))}
+        />
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <span className="text-[11px] text-[#8EA397]">Dari Ayat</span>
+            <Select
+              ariaLabel="Dari Ayat"
+              value={String(fromAyat)}
+              onValueChange={(v) => {
+                const n = Number(v);
+                setFromAyat(n);
+                if (toAyat < n) setToAyat(n);
+              }}
+              options={ayatNumberOptions}
+              className="h-9 text-xs"
+            />
+          </div>
+          <div className="space-y-1">
+            <span className="text-[11px] text-[#8EA397]">Sampai Ayat</span>
+            <Select
+              ariaLabel="Sampai Ayat"
+              value={String(toAyat)}
+              onValueChange={(v) => {
+                const n = Number(v);
+                setToAyat(Math.max(fromAyat, n));
+              }}
+              options={ayatNumberOptions.filter(
+                (o) => Number(o.value) >= fromAyat
+              )}
+              className="h-9 text-xs"
+            />
+          </div>
+        </div>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={loadingSurah || surahVerses.length === 0}
+          onClick={() => handleApplyQuranAyat()}
+          className="w-full h-8 text-xs"
+        >
+          {loadingSurah ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4AF37]" />
+              Memuat QS. {currentSurahMeta.nameLatin}...
+            </>
+          ) : (
+            <>
+              Terapkan QS. {currentSurahMeta.nameLatin}:{" "}
+              {fromAyat === toAyat ? fromAyat : `${fromAyat}–${toAyat}`}
+            </>
+          )}
+        </Button>
+
+        {quranError && (
+          <p className="text-[11px] text-amber-300">{quranError}</p>
+        )}
+      </div>
+
       {/* Ayat Populer Quick Actions */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <Label>Pustaka Ayat &amp; Doa</Label>
+          <Label>Pustaka Ayat &amp; Doa Populer</Label>
           <Button
             variant="secondary"
             size="sm"

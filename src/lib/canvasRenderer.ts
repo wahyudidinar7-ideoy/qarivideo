@@ -322,11 +322,6 @@ export function renderStudioFrame(
     const paddingX = width * 0.1;
     const maxTextWidth = width - paddingX * 2;
 
-    const arabicFontSize = Math.round(project.text.fontSize * scaleFactor);
-    const latinFontSize = Math.max(15, Math.round(arabicFontSize * 0.36));
-    const transFontSize = Math.max(14, Math.round(arabicFontSize * 0.34));
-    const refFontSize = Math.max(12, Math.round(arabicFontSize * 0.28));
-
     // Compute visible Arabic text based on animation
     let arabicDisplay = project.text.arabic;
     let blockAlpha = 1;
@@ -352,40 +347,86 @@ export function renderStudioFrame(
       blockAlpha = Math.min(1, elapsedText / 0.35);
     }
 
-    // Measure full Arabic text for stable layout height so text doesn't jump during animation
+    const measureBlock = (fit: number) => {
+      const aSize = Math.max(18, Math.round(project.text.fontSize * scaleFactor * fit));
+      const lSize = Math.max(12, Math.round(aSize * 0.36));
+      const tSize = Math.max(12, Math.round(aSize * 0.34));
+      const rSize = Math.max(11, Math.round(aSize * 0.28));
+
+      ctx.font = `700 ${aSize}px ${getArabicFontFamily(project.text.font)}`;
+      const fullALines = wrapLines(ctx, project.text.arabic, maxTextWidth);
+      const visALines = wrapLines(ctx, arabicDisplay, maxTextWidth);
+      const aLineH = aSize * 1.55;
+      const aHeight = fullALines.length * aLineH;
+
+      ctx.font = `italic 500 ${lSize}px "Plus Jakarta Sans", sans-serif`;
+      const lLines =
+        project.text.showLatin && project.text.latin.trim()
+          ? wrapLines(ctx, project.text.latin, maxTextWidth)
+          : [];
+      const lHeight = lLines.length * (lSize * 1.45);
+
+      ctx.font = `400 ${tSize}px "Plus Jakarta Sans", sans-serif`;
+      const tLines =
+        project.text.showTranslation && project.text.translation.trim()
+          ? wrapLines(ctx, `"${project.text.translation}"`, maxTextWidth)
+          : [];
+      const tHeight = tLines.length * (tSize * 1.5);
+
+      const rHeight = project.text.reference.trim() ? rSize * 1.8 : 0;
+      const totH =
+        aHeight +
+        (lHeight > 0 ? lHeight + 18 * scaleFactor * fit : 0) +
+        (tHeight > 0 ? tHeight + 14 * scaleFactor * fit : 0) +
+        (rHeight > 0 ? rHeight + 10 * scaleFactor * fit : 0);
+
+      return {
+        arabicFontSize: aSize,
+        latinFontSize: lSize,
+        transFontSize: tSize,
+        refFontSize: rSize,
+        visibleArabicLines: visALines,
+        arabicLineHeight: aLineH,
+        arabicHeight: aHeight,
+        latinLines: lLines,
+        transLines: tLines,
+        totalHeight: totH,
+      };
+    };
+
     ctx.save();
-    ctx.font = `700 ${arabicFontSize}px ${getArabicFontFamily(project.text.font)}`;
-    const fullArabicLines = wrapLines(ctx, project.text.arabic, maxTextWidth);
-    const visibleArabicLines = wrapLines(ctx, arabicDisplay, maxTextWidth);
-    const arabicLineHeight = arabicFontSize * 1.55;
-    const arabicHeight = fullArabicLines.length * arabicLineHeight;
+    let metrics = measureBlock(1);
+    const maxAllowedHeight = height * 0.76;
+    if (metrics.totalHeight > maxAllowedHeight && metrics.totalHeight > 0) {
+      const fitScale = Math.max(0.42, Math.sqrt(maxAllowedHeight / metrics.totalHeight));
+      metrics = measureBlock(fitScale);
+      if (metrics.totalHeight > maxAllowedHeight) {
+        const secondFit = Math.max(
+          0.35,
+          fitScale * (maxAllowedHeight / metrics.totalHeight)
+        );
+        metrics = measureBlock(secondFit);
+      }
+    }
 
-    ctx.font = `italic 500 ${latinFontSize}px "Plus Jakarta Sans", sans-serif`;
-    const latinLines =
-      project.text.showLatin && project.text.latin.trim()
-        ? wrapLines(ctx, project.text.latin, maxTextWidth)
-        : [];
-    const latinHeight = latinLines.length * (latinFontSize * 1.45);
-
-    ctx.font = `400 ${transFontSize}px "Plus Jakarta Sans", sans-serif`;
-    const transLines =
-      project.text.showTranslation && project.text.translation.trim()
-        ? wrapLines(ctx, `"${project.text.translation}"`, maxTextWidth)
-        : [];
-    const transHeight = transLines.length * (transFontSize * 1.5);
-
-    const refHeight = project.text.reference.trim() ? refFontSize * 1.8 : 0;
-    const totalHeight =
-      arabicHeight +
-      (latinHeight > 0 ? latinHeight + 18 * scaleFactor : 0) +
-      (transHeight > 0 ? transHeight + 14 * scaleFactor : 0) +
-      (refHeight > 0 ? refHeight + 10 * scaleFactor : 0);
+    const {
+      arabicFontSize,
+      latinFontSize,
+      transFontSize,
+      refFontSize,
+      visibleArabicLines,
+      arabicLineHeight,
+      arabicHeight,
+      latinLines,
+      transLines,
+      totalHeight,
+    } = metrics;
 
     let startY = height * 0.5 - totalHeight / 2;
     if (project.text.position === "top") {
-      startY = height * 0.16;
+      startY = height * 0.14;
     } else if (project.text.position === "bottom") {
-      startY = Math.max(height * 0.18, height * 0.84 - totalHeight);
+      startY = Math.max(height * 0.14, height * 0.86 - totalHeight);
     }
 
     ctx.globalAlpha = blockAlpha;
